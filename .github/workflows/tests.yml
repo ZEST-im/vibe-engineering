@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# 세 잡 모두 코드를 받아 읽기만 한다. 선언이 없으면 GITHUB_TOKEN 이 저장소 기본 권한
+# (쓰기일 수 있다)을 그대로 받는다 — CodeQL actions/missing-workflow-permissions.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
