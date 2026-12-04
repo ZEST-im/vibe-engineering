@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next_id": 148,
+  "next_id": 149,
   "tasks": [
     {
       "id": "hg98",
@@ -1168,6 +1168,28 @@
       "updated_at": "2026-11-15T01:23:11+09:00",
       "position": 0,
       "phase": "PHASE_PMF18",
+      "review": "",
+      "created_by": "hogun",
+      "assigned_to": "hogun"
+    },
+    {
+      "id": "hgA148",
+      "title": "sync 낡은 secret 401 폴링 — 개인 토큰 폴백 + 백오프",
+      "description": "11-10 VIBE_HARNESS_SYNC_SECRET 교체 후 옛 secret 을 든 머신들이 GET /sync 를 5초마다 401 로 맞음(하루 수천~1만여 건)",
+      "details": "변경: scripts/server.py — snapshot_credentials()·_open_with_credentials() 신설, _post_snapshot·_remote_request 가 401 이면 다음 자격증명(secret→runs_token)으로 재시도하고 통한 값을 기억. 전부 401 이면 경고 1회 + 명령 폴링 5s→300s(_poll_interval), 성공 시 복귀. 413 등 401 외 오류는 그대로 올림(_send_snapshot 쪼개기 신호 보존). tests/test_sync_credential.py 6건 추가(+기존 클래스 모듈 상태 초기화). README 자격증명 문단 보강.\n결정: secret 우선 순서는 유지(기존 머신 동작 불변), 실패 시에만 폴백.\n후속: 각 머신 setup.py upgrade 필요 — 그 전엔 sync.json 의 secret 삭제로 즉시 해소. 전체 1096 passed.",
+      "status": "done",
+      "priority": "high",
+      "category": "backend",
+      "target_date": "",
+      "started_at": "2026-12-05T09:00:00+09:00",
+      "completed_at": "2026-12-05T10:00:00+09:00",
+      "lines_added": 204,
+      "lines_removed": 24,
+      "tokens_used": 0,
+      "created_at": "2026-12-05T09:00:00+09:00",
+      "updated_at": "2026-12-05T10:00:00+09:00",
+      "position": 0,
+      "phase": "",
       "review": "",
       "created_by": "hogun",
       "assigned_to": "hogun"

@@ -2282,6 +2282,68 @@ def snapshot_credential(cfg):
     return secret or str(cfg.get("runs_token") or "").strip()
 
 
+# 마지막으로 서버가 받아준 자격증명. 401 로 다른 값에 넘어갔으면 다음부터 그 값부터 쓴다.
+_working_credential = {"value": ""}
+
+# 모든 자격증명이 401 이면 True. 명령 폴링이 5초 간격을 멈추고 길게 쉰다.
+_sync_auth_rejected = {"value": False, "warned": False}
+
+SYNC_AUTH_BACKOFF_SECONDS = 300
+
+
+def snapshot_credentials(cfg):
+    """401 이 났을 때 차례로 시도할 자격증명 목록. 빈 값·중복은 뺀다.
+
+    첫 자리는 snapshot_credential 과 같다(secret 우선). 공유 secret 은 서버에서 교체되면
+    머신의 sync.json 에 옛 값이 남는다 — 2026-11-10 교체 뒤 옛 secret 을 든 머신들이
+    명령 폴링을 5초마다 401 로 맞으며 하루 수천 건을 쏟았고, 같은 머신에 유효한 개인
+    토큰이 있는데도 쓰지 않았다. 그래서 401 이면 남은 값으로 넘어간다.
+    """
+    cfg = cfg or {}
+    ordered = [
+        _working_credential["value"],
+        str(cfg.get("secret") or "").strip(),
+        str(cfg.get("runs_token") or "").strip(),
+    ]
+    allowed = {ordered[1], ordered[2]}
+    out = []
+    for value in ordered:
+        if value and value in allowed and value not in out:
+            out.append(value)
+    return out
+
+
+def _open_with_credentials(cfg, build_request):
+    """자격증명을 차례로 넣어 요청한다. 401 이면 다음 값, 다른 오류는 그대로 올린다.
+
+    전부 401 이면 마지막 401 을 올리고 _sync_auth_rejected 를 세운다 — 413 같은 오류는
+    호출자가 예산을 줄이는 데 쓰므로 삼키지 않는다.
+    """
+    last_error = None
+    for credential in snapshot_credentials(cfg):
+        try:
+            resp = urllib_request.urlopen(build_request(credential), timeout=10)
+        except urllib_error.HTTPError as exc:
+            if exc.code != 401:
+                raise
+            last_error = exc
+            continue
+        _working_credential["value"] = credential
+        _sync_auth_rejected["value"] = False
+        _sync_auth_rejected["warned"] = False
+        return resp
+    _sync_auth_rejected["value"] = True
+    if not _sync_auth_rejected["warned"]:
+        _sync_auth_rejected["warned"] = True
+        print("  Sync 401 — sync.json 의 secret·runs_token 이 모두 거절됐다. "
+              "토큰을 다시 발급받아 runs_token 을 바꾸고, 낡은 secret 은 지운다 "
+              f"({SYNC_CONFIG_PATH}). 명령 폴링은 {SYNC_AUTH_BACKOFF_SECONDS}초 간격으로 줄인다.",
+              file=sys.stderr)
+    if last_error is None:
+        raise RuntimeError("sync credential missing")
+    raise last_error
+
+
 def _load_sync_config():
     """Load optional remote sync config. Missing/disabled config is a no-op.
 
@@ -2473,17 +2535,20 @@ def _snapshot_chunks(payload, budget=SNAPSHOT_BUDGET):
 
 def _post_snapshot(cfg, payload):
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib_request.Request(
-        cfg["endpoint"],
-        data=raw,
-        headers={
-            "Authorization": "Bearer " + snapshot_credential(cfg),
-            "Content-Type": "application/json",
-            "User-Agent": "Vibe-Engineering-Sync/1",
-        },
-        method="POST",
-    )
-    with urllib_request.urlopen(req, timeout=10) as resp:
+
+    def build(credential):
+        return urllib_request.Request(
+            cfg["endpoint"],
+            data=raw,
+            headers={
+                "Authorization": "Bearer " + credential,
+                "Content-Type": "application/json",
+                "User-Agent": "Vibe-Engineering-Sync/1",
+            },
+            method="POST",
+        )
+
+    with _open_with_credentials(cfg, build) as resp:
         if not 200 <= resp.status < 300:
             raise RuntimeError("sync HTTP " + str(resp.status))
 
@@ -2538,17 +2603,20 @@ def _remote_request(cfg, method, query=None, payload=None):
     if query:
         url += ("&" if "?" in url else "?") + urlencode(query)
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
-    req = urllib_request.Request(
-        url,
-        data=raw,
-        headers={
-            "Authorization": "Bearer " + snapshot_credential(cfg),
-            "Content-Type": "application/json",
-            "User-Agent": "Vibe-Engineering-Sync/1",
-        },
-        method=method,
-    )
-    with urllib_request.urlopen(req, timeout=10) as resp:
+
+    def build(credential):
+        return urllib_request.Request(
+            url,
+            data=raw,
+            headers={
+                "Authorization": "Bearer " + credential,
+                "Content-Type": "application/json",
+                "User-Agent": "Vibe-Engineering-Sync/1",
+            },
+            method=method,
+        )
+
+    with _open_with_credentials(cfg, build) as resp:
         if not 200 <= resp.status < 300:
             raise RuntimeError("sync HTTP " + str(resp.status))
         body = resp.read()
@@ -2597,13 +2665,22 @@ def _poll_remote_commands_once():
     return applied_total
 
 
+def _poll_interval():
+    """명령 폴링 간격. 자격증명이 전부 거절된 동안은 길게 쉰다.
+
+    5초 간격 그대로 두면 401 이 하루 1만 7천 번 쌓인다 — 고쳐질 때까지 아무것도 받지
+    못하는데 서버 로그만 메운다. 스냅샷 전송이 성공하면 플래그가 내려가 5초로 돌아온다.
+    """
+    return SYNC_AUTH_BACKOFF_SECONDS if _sync_auth_rejected["value"] else 5
+
+
 def _remote_command_poller():
     while True:
         try:
             _poll_remote_commands_once()
         except Exception as exc:
             print(f"  Remote command poll warning: {type(exc).__name__}", file=sys.stderr)
-        threading.Event().wait(5)
+        threading.Event().wait(_poll_interval())
 
 
 def _start_remote_command_poller():
