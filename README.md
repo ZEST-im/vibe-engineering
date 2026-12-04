@@ -385,7 +385,9 @@ never sent. Sends are incremental — a day that has not changed is not resent.
 
 **Two separate credentials.** `secret` authenticates dashboard snapshots (shared per project);
 `runs_token` authenticates usage rows (personal). Do not put one in the other's field — a personal
-token in `secret` breaks snapshot sync.
+token in `secret` breaks snapshot sync. If the server rotates the shared secret, a stale `secret`
+gets 401; sync then retries with `runs_token`, and if both are rejected it prints one warning and
+slows the approval poll from 5 s to 5 min. Delete the stale `secret` from `sync.json` to silence it.
 
 **The default endpoint is ZEST-internal.** If you are running your own, pass `--endpoint`.
 

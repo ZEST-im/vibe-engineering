@@ -97,6 +97,11 @@ class LoadSyncConfigTest(unittest.TestCase):
 class PostSnapshotAuthTest(unittest.TestCase):
     """실제로 헤더에 실리는 값까지 본다 — 고르기만 하고 안 쓰면 의미가 없다."""
 
+    def setUp(self):
+        # 마지막으로 통한 자격증명은 모듈 상태다 — 앞 테스트의 값이 순서를 바꾸지 않게 비운다.
+        server._working_credential["value"] = ""
+        self.addCleanup(server._working_credential.update, value="")
+
     def _sent_header(self, cfg):
         captured = {}
 
@@ -126,6 +131,102 @@ class PostSnapshotAuthTest(unittest.TestCase):
         cfg = {"endpoint": "https://example.test/sync", "secret": "shared", "runs_token": "personal"}
 
         self.assertEqual("Bearer shared", self._sent_header(cfg))
+
+
+class StaleSecretFallbackTest(unittest.TestCase):
+    """서버에서 secret 이 교체되면 머신의 sync.json 에 옛 값이 남는다.
+
+    2026-11-10 교체 뒤 옛 secret 을 든 머신들이 명령 폴링(GET /sync)을 5초마다 401 로
+    맞았다 — 하루 수천 건, 여러 IP. 같은 머신의 개인 토큰은 유효했는데 쓰지 않았다.
+    """
+
+    def setUp(self):
+        server._working_credential["value"] = ""
+        server._sync_auth_rejected.update(value=False, warned=False)
+        self.addCleanup(server._working_credential.update, value="")
+        self.addCleanup(server._sync_auth_rejected.update, value=False, warned=False)
+
+    def _fake_server(self, accepted, sent):
+        class _Resp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return b'{"commands": []}'
+
+        def fake_urlopen(req, timeout=None):
+            auth = req.get_header("Authorization")
+            sent.append(auth)
+            if auth not in accepted:
+                raise server.urllib_error.HTTPError(req.full_url, 401, "unauthorized", {}, None)
+            return _Resp()
+
+        return fake_urlopen
+
+    def test_옛_secret_이_401_이면_개인_토큰으로_넘어간다(self):
+        cfg = {"endpoint": "https://example.test/sync", "secret": "stale", "runs_token": "personal"}
+        sent = []
+        with mock.patch.object(server.urllib_request, "urlopen",
+                               self._fake_server({"Bearer personal"}, sent)):
+            server._remote_request(cfg, "GET", query={"dashboard": "ax-project"})
+
+        self.assertEqual(["Bearer stale", "Bearer personal"], sent)
+
+    def test_한번_통한_값을_다음부터_먼저_쓴다(self):
+        cfg = {"endpoint": "https://example.test/sync", "secret": "stale", "runs_token": "personal"}
+        sent = []
+        with mock.patch.object(server.urllib_request, "urlopen",
+                               self._fake_server({"Bearer personal"}, sent)):
+            server._remote_request(cfg, "GET", query={"dashboard": "ax-project"})
+            sent.clear()
+            server._post_snapshot(cfg, {"dashboard": "ax-project", "sources": []})
+
+        self.assertEqual(["Bearer personal"], sent)
+
+    def test_전부_401_이면_오류를_올리고_폴링을_늦춘다(self):
+        cfg = {"endpoint": "https://example.test/sync", "secret": "stale", "runs_token": "revoked"}
+        sent = []
+        with mock.patch.object(server.urllib_request, "urlopen", self._fake_server(set(), sent)), \
+                mock.patch("sys.stderr"):
+            with self.assertRaises(server.urllib_error.HTTPError) as ctx:
+                server._remote_request(cfg, "GET", query={"dashboard": "ax-project"})
+
+        self.assertEqual(401, ctx.exception.code)
+        self.assertEqual(server.SYNC_AUTH_BACKOFF_SECONDS, server._poll_interval())
+
+    def test_다시_통하면_폴링이_5초로_돌아온다(self):
+        server._sync_auth_rejected["value"] = True
+        cfg = {"endpoint": "https://example.test/sync", "runs_token": "personal"}
+        with mock.patch.object(server.urllib_request, "urlopen",
+                               self._fake_server({"Bearer personal"}, [])):
+            server._remote_request(cfg, "GET", query={"dashboard": "ax-project"})
+
+        self.assertEqual(5, server._poll_interval())
+
+    def test_401_이_아닌_오류는_다음_값으로_넘기지_않는다(self):
+        """413 은 _send_snapshot 이 예산을 줄이는 신호다 — 삼키면 쪼개기가 멈춘다."""
+        cfg = {"endpoint": "https://example.test/sync", "secret": "shared", "runs_token": "personal"}
+        sent = []
+
+        def too_large(req, timeout=None):
+            sent.append(req.get_header("Authorization"))
+            raise server.urllib_error.HTTPError(req.full_url, 413, "too large", {}, None)
+
+        with mock.patch.object(server.urllib_request, "urlopen", too_large):
+            with self.assertRaises(server.urllib_error.HTTPError) as ctx:
+                server._post_snapshot(cfg, {"dashboard": "ax-project", "sources": []})
+
+        self.assertEqual(413, ctx.exception.code)
+        self.assertEqual(["Bearer shared"], sent)
+
+    def test_목록은_빈값과_중복을_뺀다(self):
+        self.assertEqual(["same"], server.snapshot_credentials({"secret": "same", "runs_token": "same"}))
+        self.assertEqual([], server.snapshot_credentials({"secret": "  "}))
 
 
 if __name__ == "__main__":
