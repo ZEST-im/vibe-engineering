@@ -833,6 +833,23 @@ def _issue_ref(text):
     return int(last.group(1)), last.group(0)
 
 
+def _kanban_store():
+    """보드 읽기의 정본(`kanban_store.py`). **이 파일 옆에서** 찾는다.
+
+    레포에서는 `scripts/` 에, 설치본에서는 스킬 디렉터리에 나란히 깔린다 —
+    `ROOT` 기준으로 찾으면 설치본에서 못 찾는다.
+    """
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kanban_store.py")
+    if not os.path.exists(path):
+        raise MissingToolFile(
+            f"보드 읽기 도구를 찾지 못했다: {path}\n"
+            "  설치본이 낡았다 — `python3 scripts/enroll.py --update-skill` 로 맞춘다.")
+    spec = importlib.util.spec_from_file_location("_gh_surface_kanban_store", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _kanban_issue_writer(kanban_dir):
     """칸반 쓰기는 `scripts/kanban_edit.py` 의 `set_task` 로만 한다.
 
@@ -1198,14 +1215,18 @@ def main(argv=None, root=None):
 
     if a.cmd == "promote":
         kanban_dir = a.kanban_dir or os.path.join(base, "vibe-harness")
-        kanban_path = os.path.join(kanban_dir, "kanban.json")
-        if not os.path.exists(kanban_path):
+        try:
+            store = _kanban_store()
+        except MissingToolFile as exc:
+            raise SystemExit(str(exc)) from exc
+        if not store.has_board(kanban_dir):
             raise SystemExit(
-                f"kanban.json 을 찾지 못했다: {kanban_path}\n"
+                f"kanban.json 을 찾지 못했다: {store.kanban_path(kanban_dir)}\n"
                 "  조용히 '올릴 것 없음' 으로 끝나면 '보드를 못 찾음' 과 '올릴 게 없음' 이 "
                 "똑같아 보인다 — 추측하지 않고 멈춘다.")
-        with open(kanban_path, encoding="utf-8") as fh:
-            board = json.load(fh)
+        # 직접 열지 않는다. 작업별 파일 보드의 `kanban.json` 은 `tasks` 가 비어 있어,
+        # 그대로 읽으면 올릴 태스크가 있는데도 '올릴 것 없음' 으로 끝난다.
+        board = store.read_board(kanban_dir)
         return _run_promote(board.get("tasks") or [], base, apply=a.apply,
                             kanban_dir=kanban_dir)
 

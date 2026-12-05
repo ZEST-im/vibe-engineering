@@ -243,13 +243,41 @@ def _load_json(path):
         return None
 
 
+_STORE = None
+
+
+def _store():
+    """보드 읽기의 정본(`kanban_store.py`). 경로로 읽는다 — 설치본은 `sys.path` 밖이다.
+
+    여기서 `kanban.json` 을 직접 열면 작업별 파일 보드에서 태스크가 0건으로 읽히고,
+    검색은 "그런 기록은 없다"고 답한다. 틀린 답이 에러 없이 나가는 형태다.
+    """
+    global _STORE
+    if _STORE is None:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kanban_store.py")
+        spec = importlib.util.spec_from_file_location("vh_search_store", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _STORE = mod
+    return _STORE
+
+
+def _hot_tasks(kanban_dir):
+    try:
+        return _store().read_board(kanban_dir).get("tasks") or []
+    except (OSError, ValueError):
+        # 깨진 파일 하나가 검색 전체를 못 죽이게 한다. 못 읽은 것은 안 나올 뿐이다.
+        return []
+
+
 def has_board(kanban_dir):
     """여기에 찾을 것이 있기는 한가.
 
     **"찾았는데 없다"와 "찾을 데가 없다"는 다르다.** 경로가 틀렸는데 `0건` 을 돌려주면
     "그런 기록은 없구나"로 읽히고, 그게 이 Phase 가 죽이려는 형태다.
     """
-    return os.path.exists(os.path.join(kanban_dir or "", "kanban.json"))
+    return _store().has_board(kanban_dir or "")
 
 
 def repo_root(kanban_dir):
@@ -428,8 +456,7 @@ def records(kanban_dir, include_docs=True, include_commits=True, root=None):
     # noqa: D401
     """검색 대상. 어디서 왔는지(source)를 함께 들고 다닌다 — 없으면 찾아도 못 연다."""
     out = []
-    board = _load_json(os.path.join(kanban_dir, "kanban.json")) or {}
-    for task in board.get("tasks") or []:
+    for task in _hot_tasks(kanban_dir):
         out.append(("task", task))
 
     adir = os.path.join(kanban_dir, "archive")

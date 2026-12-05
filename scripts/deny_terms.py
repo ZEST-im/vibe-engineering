@@ -149,12 +149,28 @@ def load_boards(registry):
         if not kdir:
             continue
         try:
-            with open(os.path.join(os.path.expanduser(kdir), "kanban.json"),
-                      encoding="utf-8") as fh:
-                boards.append(json.load(fh))
+            # 직접 열지 않는다 — 작업별 파일 보드는 `kanban.json` 의 `tasks` 가 비어 있어,
+            # 그 보드의 프로젝트명·담당자명이 금지어에서 통째로 빠진다.
+            boards.append(_kanban_store().read_board(os.path.expanduser(kdir)))
         except (OSError, ValueError):
             continue
     return boards
+
+
+_STORE = None
+
+
+def _kanban_store():
+    """보드 읽기의 정본(`kanban_store.py`). 이 파일 옆에 있다."""
+    global _STORE
+    if _STORE is None:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kanban_store.py")
+        spec = importlib.util.spec_from_file_location("vh_deny_store", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _STORE = mod
+    return _STORE
 
 
 def derived_terms(registry_path, root=None, remote_url=""):

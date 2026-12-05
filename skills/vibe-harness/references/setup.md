@@ -11,7 +11,7 @@ python3 ${CLAUDE_PLUGIN_ROOT}/scripts/setup.py
 ```
 
 This will:
-1. Copy `server.py`, `vibe_runtime.py`, `worker.py`, `kanban.html`, `reconcile_runs.py`, `kanban_edit.py`, `search.py`, `review_sync.py`, `enroll.py`, `gh_surface.py`, `setup.py` to `~/.claude/skills/vibe-harness/`, and copy all four skill directories to both `~/.claude/skills/` and `~/.codex/skills/`
+1. Copy `server.py`, `vibe_runtime.py`, `kanban_store.py`, `worker.py`, `kanban.html`, `reconcile_runs.py`, `kanban_edit.py`, `search.py`, `review_sync.py`, `enroll.py`, `gh_surface.py`, `setup.py` to `~/.claude/skills/vibe-harness/`, and copy all four skill directories to both `~/.claude/skills/` and `~/.codex/skills/`
 2. Install a macOS LaunchAgent (`com.vibe-harness.server`) that auto-starts the server on login
 3. Register five hooks in `~/.claude/settings.json` and copy two helper scripts to `~/.claude/hooks/`
 
@@ -60,6 +60,33 @@ A directory named `vibe-harness/` is not proof it belongs to this tool — the n
 collides with hand-rolled coordination folders. Check for the **file**, not the
 directory: `{project}/vibe-harness/kanban.json`. Registering a look-alike drops an
 empty board into someone else's folder.
+
+That file is present in both storage layouts. A board switched to task files keeps
+`kanban.json` as its marker and puts the tasks in `{project}/vibe-harness/tasks/`.
+
+## Switching a project to task-file storage
+
+Do this when branches or parallel sessions keep conflicting on `kanban.json`. It is per
+project; projects you do not switch behave exactly as before.
+
+```bash
+# 1. Every machine that works on the project: update the tool first. An older copy does
+#    not know the layout and reads the switched board as empty.
+python3 scripts/enroll.py --update-skill
+
+# 2. On a clean branch of the project, with no other session mid-edit on the board:
+python3 scripts/kanban_edit.py --kanban-dir <project>/vibe-harness migrate --to task-files
+
+# 3. Check, then commit kanban.json and tasks/ together.
+python3 scripts/kanban_edit.py --kanban-dir <project>/vibe-harness show <an existing id>
+git -C <project> status --short vibe-harness/
+```
+
+Merge the switch before other branches add tasks. A branch cut before the switch that
+appends to `kanban.json` will conflict once more when it merges; resolve by keeping the
+switched `kanban.json` and re-adding that branch's tasks with `kanban_edit.py add`.
+
+`migrate --to single-file` reverses it without loss.
 
 ## After rewriting history
 

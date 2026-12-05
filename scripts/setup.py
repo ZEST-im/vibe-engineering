@@ -42,6 +42,7 @@ CODEX_SKILLS_ROOT = os.path.expanduser("~/.codex/skills")
 SKILL_RUNTIME_FILES = (
     "server.py",
     "vibe_runtime.py",
+    "kanban_store.py",
     "worker.py",
     "kanban.html",
     "reconcile_runs.py",
@@ -827,6 +828,7 @@ def main():
     print()
     print("Storage: JSON files (git-friendly)")
     print("  Active tasks: {project}/vibe-harness/kanban.json")
+    print("    (or tasks/<id>.json after `kanban_edit.py migrate --to task-files`)")
     print("  Archives:     {project}/vibe-harness/archive/YYYY-MM.json")
     print()
     print("To uninstall:")

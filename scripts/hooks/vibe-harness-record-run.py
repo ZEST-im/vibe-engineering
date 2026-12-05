@@ -76,7 +76,55 @@ def _runtime():
     return None
 
 
+def _load_beside(filename, modname):
+    """레포에서는 ../, 설치본에서는 스킬 디렉토리에 있는 모듈. 못 읽으면 None."""
+    import importlib.util
+    here = os.path.dirname(os.path.abspath(__file__))
+    for cand in (os.path.join(here, os.pardir, filename),
+                 os.path.join(os.path.expanduser("~/.claude/skills/vibe-harness"), filename)):
+        if os.path.isfile(cand):
+            try:
+                spec = importlib.util.spec_from_file_location(modname, cand)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod
+            except Exception as exc:
+                print(f"{filename} 을 읽지 못했다: {cand} ({exc})", file=sys.stderr)
+    return None
+
+
 _VR = _runtime()
+# 보드 읽기·쓰기의 정본. 훅이 `kanban.json` 을 직접 열면 작업별 파일 보드에서
+# 진행 중 태스크를 못 찾아 run 이 태스크 없이 적힌다 — 토큰이 조용히 빠진다.
+_STORE = _load_beside("kanban_store.py", "vh_hook_store")
+
+
+def _read_board(kanban_dir):
+    """보드 dict, 없거나 못 읽으면 None. 설치본이 옛 것이면 한 파일로만 읽는다."""
+    try:
+        if _STORE is not None:
+            return _STORE.read_board(kanban_dir) if _STORE.has_board(kanban_dir) else None
+        kp = os.path.join(kanban_dir, "kanban.json")
+        if not os.path.exists(kp):
+            return None
+        with open(kp, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+
+def _write_board(kanban_dir, data):
+    if _STORE is not None:
+        _STORE.write_board(kanban_dir, data)
+        return
+    kp = os.path.join(kanban_dir, "kanban.json")
+    tmp = tmp_name(kp)
+    with open(tmp, "w", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.flush(); os.fsync(f.fileno())
+        fcntl.flock(f, fcntl.LOCK_UN)
+    atomic_replace(tmp, kp)
 # Windows 에서 os.replace 는 대상이 열려 있으면 거부된다. 재시도가 있는 구현을
 # 쓰되, 못 찾으면 기존 동작 그대로 간다.
 # **함수 없음도 파일 없음처럼 다룬다.** 훅은 `~/.claude/hooks/` 에 살고
@@ -177,12 +225,8 @@ def resolve_project(cwd):
 
 def resolve_task_id(kanban_dir, git_user):
     """Current in_progress task for this user (else None)."""
-    kp = os.path.join(kanban_dir, "kanban.json")
-    if not os.path.exists(kp):
-        return None
-    try:
-        data = json.load(open(kp, encoding="utf-8"))
-    except Exception:
+    data = _read_board(kanban_dir)
+    if data is None:
         return None
     in_prog = [t for t in data.get("tasks", []) if t.get("status") == "in_progress"]
     if git_user:
@@ -246,26 +290,16 @@ def append_direct(kanban_dir, run):
     # sync task tokens_used = sum of its runs
     tid = run.get("task_id")
     if tid is not None:
-        kp = os.path.join(kanban_dir, "kanban.json")
-        if os.path.exists(kp):
-            try:
-                with open(kp, encoding="utf-8") as fh:
-                    kd = json.load(fh)
-            except Exception:
-                # runs.json 은 이미 썼다 — 기록은 됐고 보드 합계만 못 맞춘 것이다.
-                return True
-            total = sum(_safe_int(r.get("tokens")) for r in data["runs"] if r.get("task_id") == tid)
-            task = next((t for t in kd["tasks"] if t.get("id") == tid), None)
-            if task is not None:
-                task["tokens_used"] = total
-                task["updated_at"] = _now()
-                tmp = tmp_name(kp)
-                with open(tmp, "w", encoding="utf-8") as f:
-                    fcntl.flock(f, fcntl.LOCK_EX)
-                    json.dump(kd, f, indent=2, ensure_ascii=False)
-                    f.flush(); os.fsync(f.fileno())
-                    fcntl.flock(f, fcntl.LOCK_UN)
-                atomic_replace(tmp, kp)
+        kd = _read_board(kanban_dir)
+        if kd is None:
+            # runs.json 은 이미 썼다 — 기록은 됐고 보드 합계만 못 맞춘 것이다.
+            return True
+        total = sum(_safe_int(r.get("tokens")) for r in data["runs"] if r.get("task_id") == tid)
+        task = next((t for t in kd.get("tasks") or [] if t.get("id") == tid), None)
+        if task is not None:
+            task["tokens_used"] = total
+            task["updated_at"] = _now()
+            _write_board(kanban_dir, kd)
     return True
 
 

@@ -40,7 +40,7 @@ The default path for an agent is to read and edit `vibe-harness/kanban.json` and
 
 ### Rules when editing kanban.json directly
 
-- **`next_id` consistency**: When creating a new task, use the current `next_id` as the new task's `id`, then increment `next_id` by 1. Never reuse an id; never let two tasks share an id.
+- **`next_id` consistency**: When creating a new task, use the current `next_id` as the new task's `id`, then increment `next_id` by 1. Never reuse an id; never let two tasks share an id. (Single-file boards only — on a task-file board ids are minted by `kanban_edit.py add`; see "Task-file storage" below.)
 - **`status` enum**: One of `backlog | todo | in_progress | review | done`. Nothing else.
 - **One `in_progress` at a time** (per user): Before moving a task to `in_progress`, scan tasks and move any other `in_progress` task **owned by the same user** back to `todo`. Do not touch other users' tasks.
 - **Timestamps** (ISO-8601, seconds precision is fine):
@@ -66,6 +66,53 @@ The default path for an agent is to read and edit `vibe-harness/kanban.json` and
   - **Append a run to `runs.json`** — `{agent, model, tokens, time_seconds, commit, ts}` for the agent that did the work (see runs.json section). Agent-agnostic: record it whether the work was done by Codex, Claude, Gemini, or any other agent.
   - Any verification notes (tests run, manual checks) belong in `details`.
 - **Atomic writes**: Write to `kanban.json.tmp` first, then rename over `kanban.json`. The server does this; agents editing directly should do the same to avoid leaving the file half-written.
+
+### Task-file storage (opt-in, per project)
+
+A board is stored one of two ways. Every tool reads and writes through
+`scripts/kanban_store.py`, so commands, the API, search, archive, `stats` and remote sync
+return the same board either way.
+
+| | single file (default) | task files |
+|---|---|---|
+| Active tasks | `kanban.json` → `tasks` array | `tasks/<id>.json`, one task object per file |
+| `kanban.json` | the whole board | `{"version", "storage": "task-files", "next_id", "tasks": []}` |
+| New ids | `431` / `hg431` | `431kqz` / `hg431kqz` |
+
+**Why it exists.** In a single file every new task is appended at the same place and bumps
+the same `next_id`, so two branches that each add a task conflict on every merge. Splitting
+the file alone does not fix it — both branches mint the same number and collide on the same
+file name. So on a task-file board a new id is the next number **plus a three-letter random
+tail**. The number is a reading aid; the tail is what keeps ids and file names apart.
+Existing ids are never rewritten — `431` stays `431`, in `tasks/431.json`.
+
+```bash
+python3 scripts/kanban_edit.py migrate --to task-files     # switch this project
+python3 scripts/kanban_edit.py migrate --to single-file    # switch back, lossless
+```
+
+Rules on a task-file board:
+
+- **Do not append to `kanban.json`.** Its `tasks` stays `[]`. A task that does land there is
+  still read, and moved to its own file on the next write — but it was minted without a
+  tail, which is the collision this layout removes.
+- **Create with `kanban_edit.py add`** (or the API). Minting a tail by hand is how two
+  sessions end up with the same one.
+- **Editing one task = editing one file.** Direct edits to `tasks/<id>.json` are fine; keep
+  the same field rules and write atomically.
+- **`next_id` in `kanban.json` is a floor, not a counter.** It moves only when a task leaves
+  the active set (archive, delete), so an archived number is not handed out again. Adding a
+  task does not touch `kanban.json` at all — if it did, the conflict would come straight back.
+- **Read order is by number, then id.** There is no array to keep in order.
+- **A task file that does not parse is an error**, not a skipped task. A leftover merge
+  marker would otherwise make a task vanish from the board without a word.
+- **Cite the full id** (`#431kqz`). Two branches can both hold a `431…`.
+- **Every machine that touches the project needs the updated tool first.** An older copy
+  reads `kanban.json`, sees an empty board, and appends there.
+
+Still shared, and therefore still able to conflict: `archive/YYYY-MM.json` (two branches
+archiving the same month), `decisions.json`, `runs.json`.
+
 ### Task ids and the prefix
 
 `sync.json`'s `id_prefix` is prepended to every id this machine mints (`hgB99`). The

@@ -30,6 +30,15 @@ id 발급은 `server.py` 의 `_mint_id` 를 그대로 쓴다. 접두어 처리�
     python3 scripts/kanban_edit.py add "제목" --category infra
     python3 scripts/kanban_edit.py set 42 --status done --details "..."
     python3 scripts/kanban_edit.py show 42
+
+## 저장 방식 전환
+
+보드는 한 파일(`kanban.json`, 기본)이거나 작업별 파일(`tasks/<id>.json`)이다. 읽고 쓰는
+구현은 `kanban_store.py` 하나이고, 여기의 add·set·show 는 어느 쪽인지 모른 채 돈다.
+여러 브랜치가 같은 보드에 태스크를 더해 병합이 매번 충돌하는 프로젝트는 이렇게 옮긴다.
+
+    python3 scripts/kanban_edit.py migrate --to task-files
+    python3 scripts/kanban_edit.py migrate --to single-file     # 되돌리기
 """
 import argparse
 import contextlib
@@ -239,18 +248,25 @@ def show_task(kanban_dir, task_id, with_links=True):
     raise SystemExit(f"태스크 {task_id} 없음")
 
 
+def migrate_board(kanban_dir, to, require_lock=False):
+    """저장 방식을 바꾼다. 읽기부터 옛 자리를 지우기까지가 한 잠금 구간이다.
+
+    잠금 없이 옮기면, 옮기는 사이에 들어온 편집이 옛 자리에 쓰이고 곧바로 지워진다.
+    """
+    srv = _server()
+    with kanban_lock(kanban_dir, require=require_lock):
+        try:
+            return srv._STORE.migrate(kanban_dir, to)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"전환하지 못했다: {exc}") from exc
+
+
 def _resolve_dir(arg):
     if arg:
         return os.path.abspath(arg)
-    here = os.getcwd()
-    for _ in range(6):
-        cand = os.path.join(here, "vibe-harness")
-        if os.path.isfile(os.path.join(cand, "kanban.json")):
-            return cand
-        parent = os.path.dirname(here)
-        if parent == here:
-            break
-        here = parent
+    found = _server()._STORE.find_board_dir(os.getcwd())
+    if found:
+        return found
     raise SystemExit("kanban.json 을 찾지 못했다 — --kanban-dir 로 지정한다")
 
 
@@ -281,8 +297,17 @@ def main(argv=None):
     sh = sub.add_parser("show", help="태스크 출력")
     sh.add_argument("task_id")
 
+    m = sub.add_parser("migrate", help="저장 방식 전환 (한 파일 ↔ 작업별 파일)")
+    m.add_argument("--to", required=True, choices=("task-files", "single-file"),
+                   help="task-files: tasks/<id>.json 로 나눈다 · single-file: kanban.json 하나로 되돌린다")
+
     a_ = ap.parse_args(argv)
     kdir = _resolve_dir(a_.kanban_dir)
+
+    if a_.cmd == "migrate":
+        report = migrate_board(kdir, a_.to, require_lock=a_.require_lock)
+        print(json.dumps(report, ensure_ascii=False))
+        return 0
 
     if a_.cmd == "add":
         fields = {k: v for k, v in vars(a_).items()

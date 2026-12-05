@@ -136,7 +136,7 @@ python3 scripts/setup.py
 Four steps, in this order:
 
 1. **Copies the runtime** → `~/.claude/skills/vibe-harness/` — `server.py`,
-   `vibe_runtime.py`, `worker.py`, `kanban.html`, `reconcile_runs.py`, `kanban_edit.py`,
+   `vibe_runtime.py`, `kanban_store.py`, `worker.py`, `kanban.html`, `reconcile_runs.py`, `kanban_edit.py`,
    `search.py`, `review_sync.py`, `enroll.py`, `gh_surface.py`, `setup.py` — plus ten skill
    directories under both `~/.claude/skills/` and `~/.codex/skills/`: `vibe-harness`,
    `vibe-planning`, `vibe-design`, `vibe-review`, `vibe-debug`, `vibe-architect`,
@@ -316,6 +316,7 @@ Monthly archive files (`vibe-harness/archive/YYYY-MM.json`) are git-tracked. The
 
 {project}/vibe-harness/
   kanban.json              ← Active tasks
+  tasks/<id>.json          ← One file per task, after `kanban_edit.py migrate --to task-files`
   worker.json              ← Tracked Worker/test/approval policy
   runtime.json             ← Ignored current leases and executions
   runs.json                ← Append-only terminal run usage/history

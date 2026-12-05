@@ -29,6 +29,11 @@ session does not pay for reference material it never opens.
 - `vibe-harness/decisions.json` — durable technical decisions
 - `vibe-harness/archive/YYYY-MM.json` — monthly archives of done tasks
 
+**If `vibe-harness/tasks/` exists, the board is in task-file storage**: each active task is
+its own `tasks/<id>.json`, and `kanban.json` holds only a marker with an empty `tasks`
+array. Do not append to `kanban.json` there — add and edit through `kanban_edit.py` (or
+edit the one task file). See `references/task-schema.md`, "Task-file storage".
+
 The local server at `localhost:4242` is **a Board UI and a convenience wrapper around these files** — not the system of record. Anything Claude or a teammate can do via the API can also be done by editing the JSON directly, and edits land in the same files either way.
 
 This matters because:
@@ -56,6 +61,7 @@ This matters because:
 ~/.claude/skills/vibe-harness/sync.json           ← Remote sync config + tokens (0600, machine-local, never commit)
 ~/.claude/skills/vibe-harness/push-state.json     ← Incremental push state (machine-local)
 {project}/vibe-harness/kanban.json                ← Per-project task data (git-tracked, authoritative)
+{project}/vibe-harness/tasks/<id>.json            ← One file per task — only on boards switched to task-file storage
 {project}/vibe-harness/decisions.json             ← Per-project decision log (git-tracked, authoritative)
 {project}/vibe-harness/archive/YYYY-MM.json       ← Monthly archives (git-tracked)
 ```
@@ -338,7 +344,7 @@ For each CRITICAL or HIGH finding, append a task to `kanban.json` with:
 - `created_by: "claude-review"`
 - Title format: `🔴 SQL injection in search_handler` or `🟡 Race condition in worker pool`
 
-Follow the same `next_id` / timestamp rules as any other task. (If the Board UI server is up you may POST instead — same effect, same file.)
+Follow the same `next_id` / timestamp rules as any other task. (If the Board UI server is up you may POST instead — same effect, same file.) On a task-file board (`vibe-harness/tasks/` exists) do not append by hand — use `kanban_edit.py add`, which mints the id.
 
 #### Step 4: Print summary
 
@@ -474,7 +480,9 @@ Vibe-Engineering uses JSON files for storage — fully git-friendly.
 ```
 1. Work normally — kanban.json is updated as you work (direct edits or via API)
 2. git add vibe-harness/ → commit with your code changes
-3. On pull — if merge conflict in kanban.json, resolve like any JSON (per-task)
+3. On pull — if merge conflict in kanban.json, resolve like any JSON (per-task).
+   If branches keep conflicting there, switch the project to task-file storage:
+   `kanban_edit.py migrate --to task-files` (see `references/task-schema.md`)
 4. Archive periodically: /vibe-harness archive → moves done tasks to archive/YYYY-MM.json
 ```
 
