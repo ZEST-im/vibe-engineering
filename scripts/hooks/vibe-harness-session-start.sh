@@ -120,13 +120,32 @@ find_kanban() {
   return 1
 }
 
+# 보드 읽기 모듈(kanban_store.py). 레포에서는 훅 옆 ../, 설치본에서는 스킬 디렉토리.
+# 없으면(훅만 새 것이고 설치본이 옛 것) 실패하고, 부르는 쪽이 한 파일 읽기로 떨어진다.
+kanban_store() {
+  local here c
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
+  for c in "$here/../kanban_store.py" "$HOME/.claude/skills/vibe-harness/kanban_store.py"; do
+    if [[ -f "$c" ]]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # 아카이브가 밀렸는지. 문서(qq 5단계)로 규정해 뒀는데 2주 뒤 22개 중 4개가 다시
 # 30건을 넘겼다. 규율이 아니라 검사가 필요하다는 뜻이라 여기서 말한다.
 warn_if_archive_overdue() {
   local kb; kb=$(find_kanban "$CWD") || return 0
   [[ -n "$kb" ]] || return 0
   [[ -n "$PY_BIN" ]] || return 0
-  local msg
+  local msg store
+  if store=$(kanban_store); then
+    # 보드 읽기의 정본에 묻는다. 여기서 kanban.json 을 직접 세면 작업별 파일 보드
+    # (tasks/<id>.json)에서 늘 0건이라 이 경고가 영영 안 뜬다.
+    msg=$("$PY_BIN" -X utf8 "$store" hint "$(dirname "$kb")" 2>/dev/null)
+  else
   msg=$("$PY_BIN" -X utf8 - "$kb" <<'PYEOF' 2>/dev/null
 import json, os, sys
 DONE, BYTES = 30, 50 * 1024
@@ -141,6 +160,7 @@ if done >= DONE or size >= BYTES:
     print("%d|%d" % (done, size // 1024))
 PYEOF
 )
+  fi
   msg=${msg%$'\r'}
   [[ -z "$msg" ]] && return 0
   echo ""
@@ -155,7 +175,11 @@ if [[ -z "$PHASE_FILE" ]]; then
   # (kanban has tasks) — otherwise stay silent (not every dir uses phases).
   KANBAN=$(find_kanban "$CWD")
   if [[ -n "$KANBAN" ]]; then
-    NTASKS=$("${PY_BIN:-python3}" -X utf8 -c "import json,sys;print(len(json.load(open('$KANBAN')).get('tasks',[])))" 2>/dev/null || echo 0)
+    if KSTORE=$(kanban_store); then
+      NTASKS=$("${PY_BIN:-python3}" -X utf8 "$KSTORE" count "$(dirname "$KANBAN")" 2>/dev/null || echo 0)
+    else
+      NTASKS=$("${PY_BIN:-python3}" -X utf8 -c "import json,sys;print(len(json.load(open('$KANBAN')).get('tasks',[])))" 2>/dev/null || echo 0)
+    fi
     NTASKS=${NTASKS%$'\r'}
     if [[ "$NTASKS" -gt 0 ]] 2>/dev/null; then
       PROOT=$(dirname "$(dirname "$KANBAN")")

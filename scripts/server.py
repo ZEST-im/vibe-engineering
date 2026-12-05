@@ -249,39 +249,28 @@ def _kst_ymd(ts):
         dt = dt.astimezone(KST)
     return dt.strftime("%Y-%m-%d")
 
+# 보드를 디스크에서 읽고 쓰는 구현은 `scripts/kanban_store.py` 하나다. 한 파일 방식과
+# 작업별 파일 방식을 거기서 가르고, 여기는 어느 쪽인지 모른 채 부른다. 편집기·검색·
+# 이슈 승격·훅도 같은 모듈을 부른다 — 읽는 곳이 여럿이면 하나만 옛 방식으로 남는다.
+_STORE = _load_sibling("vh_kanban_store", "kanban_store.py")
+
+
 def _kanban_path(kanban_dir):
-    return os.path.join(kanban_dir, "kanban.json")
+    return _STORE.kanban_path(kanban_dir)
 
 def _archive_dir(kanban_dir):
     return os.path.join(kanban_dir, "archive")
 
 def init_kanban(kanban_dir):
     os.makedirs(kanban_dir, exist_ok=True)
-    kp = _kanban_path(kanban_dir)
-    if not os.path.exists(kp):
-        _write_kanban(kanban_dir, {"version": 1, "next_id": 1, "tasks": []})
+    if not _STORE.has_board(kanban_dir):
+        _write_kanban(kanban_dir, _STORE.empty_board())
 
 def _read_kanban(kanban_dir):
-    kp = _kanban_path(kanban_dir)
-    if not os.path.exists(kp):
-        return {"version": 1, "next_id": 1, "tasks": []}
-    data = read_json_fast(kp)
-    if "next_id" not in data:
-        nums = _numeric_ids(data.get("tasks"))
-        data["next_id"] = (max(nums) + 1) if nums else 1
-    return data
+    return _STORE.read_board(kanban_dir)
 
 def _write_kanban(kanban_dir, data):
-    kp = _kanban_path(kanban_dir)
-    os.makedirs(kanban_dir, exist_ok=True)
-    tmp = tmp_name(kp)
-    with open(tmp, "w", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.flush()
-        os.fsync(f.fileno())
-        fcntl.flock(f, fcntl.LOCK_UN)
-    atomic_replace(tmp, kp)
+    _STORE.write_board(kanban_dir, data)
     _schedule_remote_sync(kanban_dir)
 
 # 보드가 아는 status 는 이 다섯이 전부다. 세 군데에 같은 리터럴이 흩어져 있었고
@@ -371,17 +360,16 @@ _search = _SEARCH.search
 # 다시 재보니 22개 중 4개가 다시 30건을 넘겼고 9개는 아카이브가 아예 없었다.
 # **패턴이 재현됐다** — 그런데 그 사실은 "별도 스킬로 뽑자"가 아니라 "문서로는 안 된다"를
 # 가리킨다. 스킬을 하나 더 만드는 것은 문서를 하나 더 만드는 것이다. 그래서 검사로 바꾼다.
-ARCHIVE_HINT_DONE = 30
-ARCHIVE_HINT_BYTES = 50 * 1024
+# 숫자는 `kanban_store` 에 있다 — 세션 시작 훅이 같은 기준으로 같은 말을 해야 한다.
+ARCHIVE_HINT_DONE = _STORE.ARCHIVE_HINT_DONE
+ARCHIVE_HINT_BYTES = _STORE.ARCHIVE_HINT_BYTES
 
 
 def _archive_hint(kanban_dir, tasks):
     """hot 에 done 이 쌓였는지. 세션 시작에 말하지 않으면 아무도 알아채지 않는다."""
     done = sum(1 for t in tasks if t.get("status") == "done")
-    try:
-        size = os.path.getsize(_kanban_path(kanban_dir))
-    except OSError:
-        size = 0
+    # 작업별 파일 보드에서는 `kanban.json` 이 표식뿐이라 늘 작다. 태스크 파일을 잰다.
+    size = _STORE.hot_bytes(kanban_dir)
     if done < ARCHIVE_HINT_DONE and size < ARCHIVE_HINT_BYTES:
         return None
     return {
@@ -831,16 +819,11 @@ def _id_prefix():
         return None
 
 
-# id 끝의 번호. `hg67`·`hgB99` 처럼 접두어가 붙어도 같은 수열이다.
-ID_TAIL = re.compile(r"(\d+)$")
-
-
-def id_number(task_id):
-    """id 에서 번호만 뽑는다. 읽을 수 없으면 None."""
-    if isinstance(task_id, int):
-        return task_id
-    match = ID_TAIL.search(str(task_id or ""))
-    return int(match.group(1)) if match else None
+# id 끝의 번호. `hg67`·`hgB99` 처럼 접두어가 붙어도, 작업별 파일 보드의 `431kqz` 처럼
+# 꼬리가 붙어도 같은 수열이다. 규칙은 `kanban_store` 에 하나만 둔다 — 읽을 때의 정렬과
+# 번호 하한 계산이 같은 규칙을 써야 한다.
+ID_TAIL = _STORE.ID_TAIL
+id_number = _STORE.id_number
 
 
 def _numeric_ids(items):
@@ -869,7 +852,17 @@ def _numeric_ids(items):
 
 
 def _mint_id(data, prefix=None):
-    """(발급할 id, 다음 next_id) 를 돌려준다. 접두어가 있으면 문자열, 없으면 정수."""
+    """(발급할 id, 다음 next_id) 를 돌려준다. 접두어가 있으면 문자열, 없으면 정수.
+
+    ## 작업별 파일 보드에서는 번호 뒤에 무작위 꼬리를 붙인다 (`431kqz`)
+
+    번호는 브랜치마다 따로 올라간다. 같은 기준 커밋에서 갈라진 두 브랜치는 **둘 다
+    같은 번호를 집는다** — 접두어로는 못 막는다. 같은 사람이 두 세션에서 일하면
+    접두어도 같다. 파일을 태스크별로 나눠도 이름이 같으면 병합에서 다시 부딪힌다.
+
+    그래서 번호는 사람이 읽는 순서로만 남기고, 겹치지 않게 하는 일은 꼬리가 맡는다.
+    한 파일 보드(`storage` 표식 없음)는 예전과 완전히 같다 — 기존 정수 id 도 그대로다.
+    """
     n = data.get("next_id", 1)
     try:
         n = int(n)
@@ -880,6 +873,12 @@ def _mint_id(data, prefix=None):
     used = _numeric_ids(data.get("tasks")) + _numeric_ids(data.get("decisions"))
     if used:
         n = max(n, max(used) + 1)
+    if data.get(_STORE.STORAGE_KEY) == _STORE.TASK_FILES:
+        taken = {str(t.get("id")) for t in data.get("tasks") or []}
+        while True:
+            tid = f"{prefix or ''}{n}{_STORE.mint_suffix()}"
+            if tid not in taken:
+                return tid, n + 1
     return (f"{prefix}{n}" if prefix else n), n + 1
 
 
@@ -2987,7 +2986,7 @@ class Handler(BaseHTTPRequestHandler):
             projects = load_projects()
             result = []
             for key, info in projects.items():
-                exists = os.path.exists(_kanban_path(info["kanban_dir"]))
+                exists = _STORE.has_board(info["kanban_dir"])
                 result.append({"key": key, "name": info["name"], "kanban_dir": info["kanban_dir"], "exists": exists})
             return self._json(result)
 

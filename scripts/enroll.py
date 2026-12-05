@@ -328,6 +328,7 @@ SKILL_CODE_FILES = (
     ("scripts/kanban.html", "kanban.html"),
     ("scripts/worker.py", "worker.py"),
     ("scripts/vibe_runtime.py", "vibe_runtime.py"),
+    ("scripts/kanban_store.py", "kanban_store.py"),
     ("scripts/reconcile_runs.py", "reconcile_runs.py"),
     ("scripts/kanban_edit.py", "kanban_edit.py"),
     ("scripts/search.py", "search.py"),
