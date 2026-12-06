@@ -199,14 +199,15 @@ class StaleSecretFallbackTest(unittest.TestCase):
         self.assertEqual(401, ctx.exception.code)
         self.assertEqual(server.SYNC_AUTH_BACKOFF_SECONDS, server._poll_interval())
 
-    def test_다시_통하면_폴링이_5초로_돌아온다(self):
+    def test_다시_통하면_폴링이_평소_간격으로_돌아온다(self):
         server._sync_auth_rejected["value"] = True
         cfg = {"endpoint": "https://example.test/sync", "runs_token": "personal"}
         with mock.patch.object(server.urllib_request, "urlopen",
                                self._fake_server({"Bearer personal"}, [])):
             server._remote_request(cfg, "GET", query={"dashboard": "ax-project"})
 
-        self.assertEqual(5, server._poll_interval())
+        self.assertEqual(server.COMMAND_POLL_SECONDS, server._poll_interval())
+        self.assertEqual(60, server.COMMAND_POLL_SECONDS)
 
     def test_401_이_아닌_오류는_다음_값으로_넘기지_않는다(self):
         """413 은 _send_snapshot 이 예산을 줄이는 신호다 — 삼키면 쪼개기가 멈춘다."""
