@@ -2288,6 +2288,9 @@ _working_credential = {"value": ""}
 _sync_auth_rejected = {"value": False, "warned": False}
 
 SYNC_AUTH_BACKOFF_SECONDS = 300
+# 원격 명령(대시보드 버튼) 폴링 간격. 5초였을 때 사무실 머신들이 8시간에 1만 8천 번(분당 ~37) 중앙 서버를
+# 깨웠다(zestim 2026-12-06 측정). 명령은 사람이 누르는 버튼이라 1분 지연이면 충분하다.
+COMMAND_POLL_SECONDS = 60
 
 
 def snapshot_credentials(cfg):
@@ -2668,9 +2671,9 @@ def _poll_interval():
     """명령 폴링 간격. 자격증명이 전부 거절된 동안은 길게 쉰다.
 
     5초 간격 그대로 두면 401 이 하루 1만 7천 번 쌓인다 — 고쳐질 때까지 아무것도 받지
-    못하는데 서버 로그만 메운다. 스냅샷 전송이 성공하면 플래그가 내려가 5초로 돌아온다.
+    못하는데 서버 로그만 메운다. 스냅샷 전송이 성공하면 플래그가 내려가 평소 간격으로 돌아온다.
     """
-    return SYNC_AUTH_BACKOFF_SECONDS if _sync_auth_rejected["value"] else 5
+    return SYNC_AUTH_BACKOFF_SECONDS if _sync_auth_rejected["value"] else COMMAND_POLL_SECONDS
 
 
 def _remote_command_poller():
