@@ -88,6 +88,15 @@ HOOKS = [
         },
     ),
     (
+        "vibe-harness-ui-copy-guard.sh",
+        "PreToolUse",
+        {
+            "matcher": "Edit|Write|MultiEdit",
+            "hooks": [{"type": "command", "command": hook_cmd("vibe-harness-ui-copy-guard.sh")}],
+            "_id": "vibe-harness-ui-copy-guard",
+        },
+    ),
+    (
         "vibe-harness-review.sh",
         "PostToolUse",
         {
@@ -189,7 +198,8 @@ def remove_legacy_hook_files():
             print(f"  REMOVED legacy {path}")
 
 # Helper scripts copied alongside hooks (not registered as hooks themselves).
-HOOK_HELPERS = ["vibe-harness-record-run.py", "vibe-harness-worktree-guard.py"]
+HOOK_HELPERS = ["vibe-harness-record-run.py", "vibe-harness-worktree-guard.py",
+                "vibe-harness-ui-copy-guard.py"]
 
 
 # 스킬 디렉토리를 복사할 때 따라가면 안 되는 것들
@@ -819,6 +829,7 @@ def main():
     print()
     print("Hooks installed:")
     print("  PreToolUse  → vibe-harness-scope-guard.sh   (blocks Do NOT touch file edits)")
+    print("  PreToolUse  → vibe-harness-ui-copy-guard.sh (blocks developer meta-copy in UI files)")
     print("  PostToolUse → vibe-harness-review.sh         (code review gate on git push)")
     print("  SessionStart→ vibe-harness-session-start.sh  (loads CURRENT_PHASE.md)")
     print("  Stop        → vibe-harness-stop-gate.sh      (warns on in_progress tasks)")

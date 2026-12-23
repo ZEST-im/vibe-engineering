@@ -147,20 +147,21 @@ Four steps, in this order:
    `com.vibe-harness.server`, so the server comes up on login at port 4242.
    On Windows a Scheduled Task takes its place. If this step fails, setup continues —
    auto-start is a convenience, the hooks are the part that collects data.
-4. **Registers five hooks** in `~/.claude/settings.json` and copies their scripts into
+4. **Registers six hooks** in `~/.claude/settings.json` and copies their scripts into
    `~/.claude/hooks/`:
 
 | Event | Hook id | What it does |
 |---|---|---|
 | `PreToolUse` (`Edit`\|`Write`) | `vibe-harness-scope-guard` | **Can block an edit** — refuses writes to paths the current phase lists under *Do NOT touch* |
+| `PreToolUse` (`Edit`\|`Write`\|`MultiEdit`) | `vibe-harness-ui-copy-guard` | **Can block an edit** — refuses new lines in UI source (`.tsx`, `.vue`, `.html`, …) that put developer meta-copy on screen: roadmap teasers, "coming soon", "this slot will be filled later". Tuned per project in `vibe-harness/ui-copy-guard.json` |
 | `PostToolUse` (`Bash`) | `vibe-harness-code-review` | On `git push` / `gh pr create`, prints a review gate with the diff summary |
 | `SessionStart` | `vibe-harness-session-start` | Injects the current phase, scope, and board state |
 | `Stop` | `vibe-harness-stop-gate` | Warns when tasks are left `in_progress` or `review` |
 | `SessionEnd` | `vibe-harness-token-collector` | Parses the session transcript and records real token usage |
 
-Two helper scripts are copied to `~/.claude/hooks/` without being registered as hooks:
-`vibe-harness-record-run.py` (used by the collector) and `vibe-harness-worktree-guard.py`
-(used at session start).
+Three helper scripts are copied to `~/.claude/hooks/` without being registered as hooks:
+`vibe-harness-record-run.py` (used by the collector), `vibe-harness-worktree-guard.py`
+(used at session start), and `vibe-harness-ui-copy-guard.py` (the UI copy guard's checker).
 
 Setup finds its own entries by the script each one runs, not by the hook id — other tools
 that rewrite `settings.json` can drop keys they don't know, and reinstalling then stacked
@@ -224,7 +225,7 @@ After this one-time bootstrap, every future update is just the single `setup.py 
 python3 scripts/setup.py uninstall
 ```
 
-Removes the five hook entries from `~/.claude/settings.json`, the hook scripts and
+Removes the six hook entries from `~/.claude/settings.json`, the hook scripts and
 helpers from `~/.claude/hooks/`, the auto-start agent, and the `vibe-planning`,
 `vibe-design`, `vibe-review`, `vibe-debug`, `vibe-architect`, `vibe-sa`, `vibe-aa`,
 `vibe-da`, and `vibe-ta` Claude skill directories. It also removes the same nine

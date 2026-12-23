@@ -463,6 +463,21 @@ The `/vibe-harness phase check` and `/vibe-harness phase done` commands automate
 | PMF   | Feature-level | Light      | Feature flags + metrics |
 | SCALE | Full         | Yes         | Full    |
 
+## Product UI Copy (enforced)
+
+Text a user reads on screen states **only what they can do now and the result**. Never:
+next-step or roadmap teasers ("다음 단계에서 …", "in a later phase"), "coming soon /
+준비 중 / 추후 / 예정", placeholder-slot announcements ("이 자리에 붙습니다"), explanations
+of where a value comes from or how it is implemented, or your own opinions. If a feature
+is not there yet, leave it off the screen — do not announce it. Something handled
+automatically gets one short fact ("서명 자동 입력됨").
+
+The `vibe-harness-ui-copy-guard` PreToolUse hook blocks new lines like these in UI source
+files (comments and tests are skipped). A false positive is fixed in the project's
+`vibe-harness/ui-copy-guard.json` (`allow_patterns`, `skip_paths`, `extra_patterns`) and
+committed — there is no environment-variable bypass. Do not rephrase a teaser to slip past
+the pattern; delete it.
+
 ## Multi-User Rules
 
 Vibe-Engineering uses JSON files for storage — fully git-friendly.

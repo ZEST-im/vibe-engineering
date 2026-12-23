@@ -10,7 +10,7 @@ vibe-engineering은 원래 macOS/Unix 설계다. server.py는 크로스플랫폼
 - **토큰 사용량 수집도 Windows에서 동작한다.** `enroll.py` 가 작업 스케줄러에 등록한다
   (2026-08-24 이후). 그 전 버전은 자동 등록이 없었고 안내 문구가 Windows에 없는 cron을
   가리켰다 — `git pull` 로 최신을 받는다.
-- **`.sh` 훅 5종 + LaunchAgent 자동시작은 비활성**이다. 이들이 자동화하던 규율은 수동 이행한다.
+- **`.sh` 훅 6종 + LaunchAgent 자동시작은 비활성**이다. 이들이 자동화하던 규율은 수동 이행한다.
 - 데이터(source of record)는 어차피 평범한 JSON 파일이라 플랫폼 무관하게 직접 편집 가능하다.
 
 ## 되는 것
@@ -26,6 +26,7 @@ vibe-engineering은 원래 macOS/Unix 설계다. server.py는 크로스플랫폼
 |---|---|---|---|
 | session-start | SessionStart | `CURRENT_PHASE.md` 로드·주입 | 세션 시작 시 `private/` → 루트 → `docs/` 순으로 `CURRENT_PHASE.md` 직접 읽기 |
 | scope-guard | PreToolUse | Do NOT touch 편집 차단 | `CURRENT_PHASE.md`의 `Do NOT touch` / `SCOPE_LOCK` 블록 수동 준수 |
+| ui-copy-guard | PreToolUse | 화면 문구의 개발자 메타 발언 차단 | `vibe-harness` 스킬의 화면 문구 규칙 수동 준수 |
 | review | PostToolUse | git push 후 코드리뷰 | push 후 직접 코드리뷰 |
 | stop-gate | Stop | `in_progress` 잔여 경고 | kanban 수동 확인 |
 | token-collector | SessionEnd | 실측 토큰 → `runs.json` 자동기록 | 세션 종료 시 recorder 수동 호출 (아래) |
