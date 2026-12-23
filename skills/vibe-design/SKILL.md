@@ -158,6 +158,10 @@ Then confirm these with the user, one question per message:
   other. Divergence between them is the bug this skill catches earliest.
 - **Real content, not lorem ipsum.** Use the actual product's words from
   `01_philosophy.md`. Placeholder text hides the fact that the real copy does not fit.
+- **Copy says what works now, nothing else.** No "coming in the next step", "coming soon",
+  "this slot will hold …", or notes on how a value is produced. A feature that is not
+  built is not drawn. (Implementation is held to the same rule by the
+  `vibe-harness-ui-copy-guard` hook.)
 - **Draw the states, not just the happy path.** For every screen that loads or submits
   anything, show what it looks like **empty, loading, failed, and full**. These are where
   implementations actually break, and a mockup that skips them has not done its job.
