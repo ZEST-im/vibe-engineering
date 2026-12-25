@@ -144,7 +144,9 @@ were AI co-authored.
 
 ### Sweep the open issues — before anything else
 
-If the project tracks work as issues, **open the review by sweeping them**, because a
+If the project tracks work as issues — and once monthly goals are registered (see
+"Register the agreed goals" under Monthly mode), every project does — **open the review by
+sweeping them**, because a
 review that only measures the code cannot see the work that was promised and never
 closed. Run the project's own sweep (`scripts/gh_surface.py sweep --repo <OWNER/NAME>`
 where that exists, `gh issue list` otherwise) and report three buckets: **this week**,
@@ -521,6 +523,50 @@ So the name and the one table are fixed, and everything else in the document is 
   default branch in the same push. A baseline that arrives on a feature branch has not
   been published yet.
 
+### Register the agreed goals where the work is tracked
+
+A baseline in markdown tells an agent what the month is for. It does not tell anyone,
+week by week, whether the month is on track — and the reviewer who finds out at the end of
+the month has found out too late to change anything. So once the goals are **agreed**, put
+them where the work is already tracked: one milestone for the month, one issue per goal.
+
+- **Milestone** `<PROJECT>-YYYY-MM`, same project prefix and month as the baseline file,
+  due on the last day of the month.
+- **One issue per goal**, titled `[G1] <the one-line goal cell>`. The body is that goal's
+  completion conditions copied from the baseline, its weight, its due date, and a link to
+  the baseline. Put the issue number in the goal's `Cards` cell so the table and the
+  tracker point at each other.
+- **Every merged PR points at a goal issue**, or at a card that belongs to one — and a CI
+  check enforces it. Work that cannot point at any goal is either missing from the plan or
+  outside it, and both are worth seeing the day it lands rather than at the review. The
+  rule unchecked is the rule nobody follows (see "Sweep the open issues").
+- **Closing a goal issue is not meeting the goal.** It closes when the baseline's own
+  condition is verified, and the closing comment says how — the command, the number, the
+  demonstration. An issue closed with its condition unmet is the tracker lying, and the
+  next review reopens it.
+
+Two limits, both about what a tracker is:
+
+- **Only agreed goals.** An unapproved draft baseline gets no milestone and no issues;
+  issues are what people outside the review act on, and an issue for a goal nobody agreed
+  to is the fabricated record again, in a more visible place. Creating them is an
+  outward-facing action — show the list first and create on approval.
+- **Goals, not the review.** Scores, findings and judgments about the person stay in the
+  review. The issues carry what is to be delivered. In a public repository, ask before
+  creating even those.
+
+The next monthly review opens its reconciliation from the milestone: which goal issues are
+open, which are past due, which closed without their condition, and how many merged PRs
+pointed at none of them. The sweep above already knows how to report that; registering the
+goals is what gives it something to sweep.
+
+> Measured 2026-12: two projects under the same reviewer. One had made "every merged PR
+> points at an issue" a baseline condition and put a check for it in CI; it kept a
+> milestone per month, and its open goals were visible on any day. The other kept its goals
+> only in the markdown baseline. It created 709 cards in a month with nothing tying any of
+> them to a goal, and a goal's five cards sat untouched for 17 days without anything
+> surfacing it until the monthly review.
+
 ### Settle attribution before writing a word
 
 One person often appears as several committers — a work address, a personal address, a
@@ -584,6 +630,7 @@ is a judgment someone can act on. "Underperformed" is not.
 | "Starting the five-day run counts as meeting it" | Write conditions that starting cannot satisfy. |
 | "I read the whole repo, so I know what next month should be" | You know the candidates. Which one the month is judged by is theirs to choose. |
 | "I'll write the baseline now and confirm it later" | Later is the next review, and by then it was never approved. Ask first. |
+| "The goals are in the baseline file, that's enough" | Nobody reads it mid-month. One milestone, one issue per agreed goal, and PRs that point at them. |
 | "Obviously the carried-over item continues" | Dropping it on purpose is a legitimate answer. Ask, and record the answer. |
 | "No need to write down the options they rejected" | That is the part that answers 'why wasn't the obvious thing done' next month. |
 | "This is harsh for a self-review" | Being readable is not the goal. Being true is. |
